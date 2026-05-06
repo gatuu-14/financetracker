@@ -1,0 +1,349 @@
+{% extends "personal/base.html" %}
+{% load static %}
+
+{% block title %}Dashboard - Finance Tracker{% endblock %}
+
+{% block content %}
+<!-- Alert Container for Budget Alerts -->
+<div id="alertContainer"></div>
+
+<!-- Stats Cards -->
+<div class="row mb-4">
+    <div class="col-xl-3 col-md-6 mb-4">
+        <div class="card stat-card income h-100">
+            <div class="card-body">
+                <div class="row no-gutters align-items-center">
+                    <div class="col mr-2">
+                        <div class="text-xs font-weight-bold text-success text-uppercase mb-1">
+                            Total Income
+                        </div>
+                        <div class="h3 mb-0 font-weight-bold" id="totalIncome">$0</div>
+                    </div>
+                    <div class="col-auto">
+                        <i class="fas fa-arrow-up stat-icon text-success"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-xl-3 col-md-6 mb-4">
+        <div class="card stat-card expense h-100">
+            <div class="card-body">
+                <div class="row no-gutters align-items-center">
+                    <div class="col mr-2">
+                        <div class="text-xs font-weight-bold text-danger text-uppercase mb-1">
+                            Total Expenses
+                        </div>
+                        <div class="h3 mb-0 font-weight-bold" id="totalExpenses">$0</div>
+                    </div>
+                    <div class="col-auto">
+                        <i class="fas fa-arrow-down stat-icon text-danger"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-xl-3 col-md-6 mb-4">
+        <div class="card stat-card balance h-100">
+            <div class="card-body">
+                <div class="row no-gutters align-items-center">
+                    <div class="col mr-2">
+                        <div class="text-xs font-weight-bold text-primary text-uppercase mb-1">
+                            Net Balance
+                        </div>
+                        <div class="h3 mb-0 font-weight-bold" id="netBalance">$0</div>
+                    </div>
+                    <div class="col-auto">
+                        <i class="fas fa-scale-balanced stat-icon text-primary"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-xl-3 col-md-6 mb-4">
+        <div class="card stat-card monthly h-100">
+            <div class="card-body">
+                <div class="row no-gutters align-items-center">
+                    <div class="col mr-2">
+                        <div class="text-xs font-weight-bold text-warning text-uppercase mb-1">
+                            This Month
+                        </div>
+                        <div class="h3 mb-0 font-weight-bold" id="monthlyBalance">$0</div>
+                        <div class="small" id="monthlyDetail"></div>
+                    </div>
+                    <div class="col-auto">
+                        <i class="fas fa-calendar-alt stat-icon text-warning"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Charts -->
+<div class="row mb-4">
+    <div class="col-xl-8 col-lg-7">
+        <div class="card shadow mb-4">
+            <div class="card-header py-3 d-flex flex-row align-items-center justify-content-between">
+                <h6 class="m-0 font-weight-bold text-primary">
+                    <i class="fas fa-chart-line me-2"></i>Monthly Trend Analysis
+                </h6>
+            </div>
+            <div class="card-body">
+                <canvas id="trendChart" height="300"></canvas>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-xl-4 col-lg-5">
+        <div class="card shadow mb-4">
+            <div class="card-header py-3">
+                <h6 class="m-0 font-weight-bold text-primary">
+                    <i class="fas fa-chart-pie me-2"></i>Expense Categories
+                </h6>
+            </div>
+            <div class="card-body">
+                <canvas id="categoryChart" height="300"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Recent Transactions -->
+<div class="card shadow mb-4">
+    <div class="card-header py-3">
+        <h6 class="m-0 font-weight-bold text-primary">
+            <i class="fas fa-history me-2"></i>Recent Transactions
+        </h6>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead class="table-light">
+                    <tr>
+                        <th><i class="fas fa-calendar"></i> Date</th>
+                        <th><i class="fas fa-tag"></i> Type</th>
+                        <th><i class="fas fa-folder"></i> Category</th>
+                        <th><i class="fas fa-align-left"></i> Description</th>
+                        <th><i class="fas fa-dollar-sign"></i> Amount</th>
+                        <th><i class="fas fa-cog"></i> Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="transactionsTable">
+                    <tr>
+                        <td colspan="6" class="text-center text-muted">
+                            <i class="fas fa-spinner fa-spin"></i> Loading transactions...
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Django CSRF token setup for AJAX
+function getCSRFToken() {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+        const cookies = document.cookie.split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const cookie = cookies[i].trim();
+            if (cookie.substring(0, 10) === 'csrftoken=') {
+                cookieValue = decodeURIComponent(cookie.substring(10));
+                break;
+            }
+        }
+    }
+    return cookieValue;
+}
+
+let trendChart, categoryChart;
+
+async function loadDashboardData() {
+    try {
+        const response = await fetch('/api/summary/');
+        const data = await response.json();
+        
+        // Update stats
+        document.getElementById('totalIncome').textContent = `$${data.total_income.toFixed(2)}`;
+        document.getElementById('totalExpenses').textContent = `$${data.total_expenses.toFixed(2)}`;
+        document.getElementById('netBalance').textContent = `$${data.balance.toFixed(2)}`;
+        document.getElementById('monthlyBalance').textContent = `$${data.monthly_balance.toFixed(2)}`;
+        
+        const monthlyDetail = document.getElementById('monthlyDetail');
+        if (data.monthly_expenses > 0) {
+            monthlyDetail.innerHTML = `<span class="text-danger">↓ $${data.monthly_expenses.toFixed(2)} spent</span>`;
+        } else {
+            monthlyDetail.innerHTML = '<span class="text-success">No expenses yet</span>';
+        }
+        
+        // Show budget alerts
+        const alertContainer = document.getElementById('alertContainer');
+        alertContainer.innerHTML = '';
+        data.budget_alerts.forEach(alert => {
+            const alertDiv = document.createElement('div');
+            alertDiv.className = 'alert alert-warning alert-slide alert-dismissible fade show';
+            alertDiv.innerHTML = `
+                <i class="fas fa-exclamation-triangle me-2"></i>
+                ${alert}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            `;
+            alertContainer.appendChild(alertDiv);
+        });
+        
+        // Update transactions table
+        const tbody = document.getElementById('transactionsTable');
+        if (data.recent_transactions.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted"><i class="fas fa-inbox"></i> No transactions yet. Click "Add Transaction" to get started!</td></tr>';
+        } else {
+            tbody.innerHTML = '';
+            data.recent_transactions.forEach(t => {
+                const row = tbody.insertRow();
+                const amountClass = t.type === 'income' ? 'text-success' : 'text-danger';
+                const amountIcon = t.type === 'income' ? '↑' : '↓';
+                row.innerHTML = `
+                    <td>${t.date}</td>
+                    <td><span class="badge ${t.type === 'income' ? 'bg-success' : 'bg-danger'}">${t.type}</span></td>
+                    <td>${t.category}</td>
+                    <td>${t.description || '-'}</td>
+                    <td class="${amountClass} fw-bold">${amountIcon} $${t.amount.toFixed(2)}</td>
+                    <td>
+                        <a href="/delete/${t.id}/" class="btn btn-sm btn-outline-danger" onclick="return confirm('Are you sure you want to delete this transaction?')">
+                            <i class="fas fa-trash"></i>
+                        </a>
+                    </td>
+                `;
+            });
+        }
+        
+        // Update charts
+        updateCharts(data);
+        
+    } catch (error) {
+        console.error('Error loading dashboard data:', error);
+        const tbody = document.getElementById('transactionsTable');
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-danger"><i class="fas fa-exclamation-circle"></i> Error loading data. Please refresh the page.</td></tr>';
+    }
+}
+
+function updateCharts(data) {
+    // Monthly trend chart
+    const months = data.monthly_data.map(d => d.month);
+    const incomes = data.monthly_data.map(d => d.income);
+    const expenses = data.monthly_data.map(d => d.expenses);
+    
+    if (trendChart) trendChart.destroy();
+    
+    const ctx = document.getElementById('trendChart').getContext('2d');
+    trendChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: months,
+            datasets: [
+                {
+                    label: 'Income',
+                    data: incomes,
+                    borderColor: '#1cc88a',
+                    backgroundColor: 'rgba(28, 200, 138, 0.05)',
+                    borderWidth: 3,
+                    pointRadius: 4,
+                    pointHoverRadius: 6,
+                    tension: 0.3,
+                    fill: true
+                },
+                {
+                    label: 'Expenses',
+                    data: expenses,
+                    borderColor: '#e74a3b',
+                    backgroundColor: 'rgba(231, 74, 59, 0.05)',
+                    borderWidth: 3,
+                    pointRadius: 4,
+                    pointHoverRadius: 6,
+                    tension: 0.3,
+                    fill: true
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: true,
+            plugins: {
+                legend: {
+                    position: 'bottom',
+                    labels: { usePointStyle: true, boxWidth: 10 }
+                },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            return `${context.dataset.label}: $${context.raw.toFixed(2)}`;
+                        }
+                    }
+                }
+            },
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    ticks: {
+                        callback: function(value) {
+                            return '$' + value;
+                        }
+                    }
+                }
+            }
+        }
+    });
+    
+    // Category pie chart
+    if (categoryChart) categoryChart.destroy();
+    
+    const categories = data.categories.map(c => c.category);
+    const amounts = data.categories.map(c => c.amount);
+    
+    const ctx2 = document.getElementById('categoryChart').getContext('2d');
+    categoryChart = new Chart(ctx2, {
+        type: 'doughnut',
+        data: {
+            labels: categories,
+            datasets: [{
+                data: amounts,
+                backgroundColor: ['#4e73df', '#1cc88a', '#36b9cc', '#f6c23e', '#e74a3b', '#858796', '#6f42c1'],
+                hoverOffset: 10,
+                borderWidth: 2,
+                borderColor: '#fff'
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: true,
+            plugins: {
+                legend: {
+                    position: 'bottom',
+                    labels: { usePointStyle: true }
+                },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                            const percentage = ((context.raw / total) * 100).toFixed(1);
+                            return `${context.label}: $${context.raw.toFixed(2)} (${percentage}%)`;
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+// Load data on page load
+document.addEventListener('DOMContentLoaded', loadDashboardData);
+
+// Auto-refresh every 30 seconds
+setInterval(loadDashboardData, 30000);
+</script>
+{% endblock %}
